@@ -15,19 +15,22 @@ import (
 	"github.com/mayur/scheduler/internal/resource"
 	"github.com/mayur/scheduler/internal/scheduler"
 	"github.com/mayur/scheduler/internal/wal"
+	"github.com/mayur/scheduler/internal/worker"
 )
 
 type Server struct {
-	httpServer *http.Server
-	resMgr     resource.Manager
-	wg         sync.WaitGroup
+	httpServer     *http.Server
+	resMgr         resource.Manager
+	pool           *worker.Pool // shared by every DAG
+	wg             sync.WaitGroup
 	isShuttingDown bool
-	mu         sync.RWMutex
+	mu             sync.RWMutex
 }
 
-func NewServer(addr string, resMgr resource.Manager, walLog *wal.Logger) *Server {
+func NewServer(addr string, resMgr resource.Manager, pool *worker.Pool) *Server {
 	s := &Server{
 		resMgr: resMgr,
+		pool:   pool,
 	}
 
 	mux := http.NewServeMux()
@@ -69,6 +72,15 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
     }
     log.Printf("Parsed DAG: %s\n", graph.ID)
 
+    // A task that can never fit would wait forever, and a negative cost would inflate the pool.
+    maxCPU, maxMem := s.resMgr.Capacity()
+    for _, t := range graph.Tasks {
+        if t.CPUCost < 0 || t.MemCost < 0 || t.CPUCost > maxCPU || t.MemCost > maxMem {
+            http.Error(w, fmt.Sprintf("task %s: cpu_cost and mem_cost must be between 0 and the engine capacity (%d CPU, %d MEM)", t.ID, maxCPU, maxMem), http.StatusBadRequest)
+            return
+        }
+    }
+
     walLogger, err := wal.NewLogger(graph.ID)
     if err != nil {
         http.Error(w, "Failed to initialize WAL", http.StatusInternalServerError)
@@ -88,8 +100,8 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
             fmt.Printf("[DAG %s] Recovered %d tasks from WAL\n", graph.ID, recovered)
         }
 
-        sched := scheduler.NewDispatcher(graph, 4, s.resMgr, walLogger, scheduler.PolicyCriticalPath)
-        sched.Run(context.Background())
+        sched := scheduler.NewDispatcher(graph, s.pool, s.resMgr, walLogger, scheduler.PolicyCriticalPath)
+        sched.Run()
 
         metrics.GlobalMetrics.RecordDAGMakespan(startTime)
     }()

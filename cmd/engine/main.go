@@ -7,16 +7,19 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"time"
 
 	"github.com/mayur/scheduler/internal/api"
 	"github.com/mayur/scheduler/internal/resource"
+	"github.com/mayur/scheduler/internal/worker"
 )
 
 func main() {
 	resMgr := resource.NewMutexManager(100, 1024)
-	srv := api.NewServer(":6969", resMgr, nil)
+	pool := worker.StartPool(runtime.NumCPU()) // one pool for all DAGs, sized to the machine
+	srv := api.NewServer(":6969", resMgr, pool)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {

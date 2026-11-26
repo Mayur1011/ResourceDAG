@@ -48,8 +48,7 @@ func (m *MutexManager) Available() (int, int) {
 	return m.cpuAvailable, m.memAvailable
 }
 
-func (m *MutexManager) HasCapacity(cpu, mem int) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.cpuAvailable >= cpu && m.memAvailable >= mem
+// Capacity is the fixed total; it never changes, so no lock is needed.
+func (m *MutexManager) Capacity() (int, int) {
+	return m.cpuMax, m.memMax
 }

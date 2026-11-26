@@ -1,13 +1,15 @@
 # DAG Scheduler
 
 A lightweight Go-based DAG execution engine with:
-- dependency-aware task scheduling,
-- work-stealing queues,
-- resource-aware dispatch (CPU + memory),
-- worker pool execution,
+- dependency-aware task scheduling (cycle detection, cascading failure skips),
+- Critical-Path / SJF priorities with priority aging,
+- one worker pool shared by all DAGs, with lock-free per-worker queues and work stealing,
+- resource-aware dispatch (CPU + memory) with backfilling,
+- WAL-based crash recovery (resubmit the same DAG id to resume),
 - graceful shutdown,
-- WAL backup
 - basic runtime metrics.
+
+Run the tests with `go test -race ./...`.
 
 ## Run
 
@@ -20,7 +22,7 @@ Server starts on `:6969`.
 ## API
 
 ### `POST /submit`
-Submit a DAG as JSON (array of tasks).
+Submit a DAG as JSON: `{"id": "<dag id>", "tasks": [...]}` (see `tests/test1.json`).
 
 Task format:
 
@@ -61,5 +63,7 @@ curl http://localhost:6969/metrics
 - Worker behavior is simulated:
   - `command: "fail"` -> task fails
   - `command: "panic"` -> worker panic is captured as failure
-  - any other command -> simulated success after a short delay
+  - `command: "sleep 2s"` -> simulated success after that duration
+  - any other command -> simulated success after 500ms
+- Tasks whose cost exceeds the engine capacity (100 CPU, 1024 MEM) are rejected with 400.
 - Example DAGs are in `examples/` and `tests/test1.json`.

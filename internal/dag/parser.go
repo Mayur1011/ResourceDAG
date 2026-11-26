@@ -50,6 +50,7 @@ func ParseJSON(payload []byte) (*DAG, error) {
 	if err := graph.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid DAG: %w", err)
 	}
+	graph.ComputeCriticalPaths() // only safe after Validate: recursion would never end on a cycle
 	return graph, nil
 }
 

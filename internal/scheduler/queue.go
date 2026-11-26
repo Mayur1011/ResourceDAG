@@ -14,9 +14,12 @@ const (
 	PolicyCriticalPath Policy = "CRITICAL_PATH"
 )
 
+// agingInterval is how long a task must wait to gain one priority level.
+const agingInterval = time.Second
+
 type Item struct {
 	Task     *dag.Task
-	Priority int
+	Priority int64 // aging key, see agingKey
 	Index    int
 }
 
@@ -64,6 +67,14 @@ func (pq *PriorityQueue) Enqueue(task *dag.Task, policy Policy) {
 
 	heap.Push(pq, &Item{
 		Task:     task,
-		Priority: priority,
+		Priority: agingKey(priority, task.EnqueuedAt),
 	})
+}
+
+// agingKey orders tasks by effective priority = base + waited/agingInterval.
+// Comparing two tasks at the same instant, the "now" term is identical and cancels,
+// so the key is a constant: base*agingInterval - enqueuedAt. No re-heapify needed,
+// and equal base priorities fall back to FIFO.
+func agingKey(base int, enqueuedAt time.Time) int64 {
+	return int64(base)*agingInterval.Milliseconds() - enqueuedAt.UnixMilli()
 }
